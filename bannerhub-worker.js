@@ -2023,7 +2023,10 @@ export default {
       // fall-through proxy, all client headers (clientparams/sign/time) get
       // stripped, upstream treats the request as anonymous, and the response
       // is empty data → imported games land with no art.
-      if (
+      // 7.0 (/v7, /v7p) callers sign in headers with the 7.0 scheme; re-signing
+      // them for the 6.x host returns 400 (seen: /v7p getGameLoadingPromptList).
+      // They fall through to the 7.0 Gin passthrough below instead.
+      if (!is70 && (
         url.pathname.startsWith('/vcontroller/') ||
         url.pathname === '/simulator/configList' ||
         url.pathname === '/simulator/getConfigById' ||
@@ -2034,7 +2037,7 @@ export default {
         url.pathname === '/simulator/getGameLoadingPromptList' ||
         url.pathname.startsWith('/readLayoutType/') ||
         url.pathname.startsWith('/writeLayoutType/')
-      ) {
+      )) {
         let realToken = 'fake-token'
         try {
           const tokenDataStr = await env.TOKEN_STORE.get('bannerhub_token')
