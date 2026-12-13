@@ -222,6 +222,174 @@ function maskAuthFailure70(status, bodyText) {
   return { status, body }
 }
 
+// ============================================================
+// GameHub 7.0 "Gin" gateway proxy (/v7g) — BannerHub v7 only.
+// The 7.0 host (cv0.b) and the 202 PC Engine plugin (ce.a) send their
+// api-*-gamehub.xiaoji.com traffic (community, task-mall, public config,
+// game-compatibility snapshots, game-extension catalog, vcontroller icons, ...)
+// here instead. Requests arrive UNSIGNED (the app only signs for XiaoJi hosts),
+// without the user's device fields and without a token. This Worker signs them
+// the way 7.0 does (usz.b / bx3: path ^/x/mobile/vN -> /x/smobile/vN, header
+// api=smobile, sign = <sec>.md5(sorted k=v of params + __device_id + __path +
+// __timestamp, '&'-joined, + '&' + key)) with one fixed, generic device
+// identity, so XiaoJi sees neither the user's IP nor their phone details.
+// Account-bound endpoints answer 401 upstream (no 7.0 login exists for
+// BannerHub users) and are masked like every other /v7 auth failure.
+// The signing key is the public 7.0 app constant, kept as secret GIN_SIGN_KEY.
+// ============================================================
+const GIN_UPSTREAM = 'https://api-international-gamehub.xiaoji.com'
+const GIN_DEVICE_ID = '5f2b8c1d9e4a7036'
+const GIN_CLIENTPARAMS = ['7.0.0', '14', 'en', 'Pixel 8', '1080*2400', 'gamehub_android',
+  'gamehub_android_global', 'google', 'Google', '', GIN_DEVICE_ID, '', '', '', '', '', '144',
+  'Adreno (TM) 740', 'qcom', '', '8G', '0'].join('|')
+const GIN_PATH_RX = /^(\/[^/]+\/)mobile(?=\/v[0-9]+(?:\/|$))/
+// Answered here, never forwarded: live presence socket, playtime/points
+// events, server feature flags, Steam "accelerator" routing rules.
+const GIN_BLOCKED = [
+  /^\/game\/v1\/user\/websocket(\/|$)/,
+  /^\/activity\/(s?mobile\/)?v1\/user\/task-center(\/|$)/,
+  /^\/game\/s?mobile\/v1\/user\/feature-release\/snapshot$/,
+  /^\/game\/v1\/public\/steam\/accelerator(\/|$)/,
+]
+
+// Plain MD5 (Workers' WebCrypto MD5 is non-standard; keep this self-contained).
+function md5hex(str) {
+  const bytes = new TextEncoder().encode(str)
+  const n = bytes.length
+  const words = new Uint32Array((((n + 8) >>> 6) + 1) * 16)
+  for (let i = 0; i < n; i++) words[i >>> 2] |= bytes[i] << ((i % 4) * 8)
+  words[n >>> 2] |= 0x80 << ((n % 4) * 8)
+  words[words.length - 2] = n * 8
+  const K = new Int32Array(64), S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21]
+  for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) | 0
+  let a0 = 0x67452301, b0 = 0xefcdab89 | 0, c0 = 0x98badcfe | 0, d0 = 0x10325476
+  for (let o = 0; o < words.length; o += 16) {
+    let A = a0, B = b0, C = c0, D = d0
+    for (let i = 0; i < 64; i++) {
+      let F, g
+      if (i < 16) { F = (B & C) | (~B & D); g = i }
+      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16 }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16 }
+      else { F = C ^ (B | ~D); g = (7 * i) % 16 }
+      const sh = S[(i >>> 4) * 4 + (i % 4)]
+      const t = D; D = C; C = B
+      const x = (A + F + K[i] + words[o + g]) | 0
+      B = (B + ((x << sh) | (x >>> (32 - sh)))) | 0
+      A = t
+    }
+    a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0
+  }
+  let out = ''
+  for (const v of [a0, b0, c0, d0]) for (let i = 0; i < 4; i++) out += ((v >>> (i * 8)) & 255).toString(16).padStart(2, '0')
+  return out
+}
+
+function ginDecode(s) {
+  try { return decodeURIComponent(s.replace(/\+/g, ' ')) } catch (e) { return s }
+}
+
+// 7.0 rqc.b/a: split on '&', decode key/value; GET drops blank values.
+function ginQueryParams(search, dropBlank) {
+  const out = {}
+  for (const part of search.replace(/^\?/, '').split('&')) {
+    if (!part) continue
+    const i = part.indexOf('=')
+    const k = ginDecode(i < 0 ? part : part.slice(0, i))
+    const v = ginDecode(i < 0 ? '' : part.slice(i + 1))
+    if (dropBlank && v.trim() === '') continue
+    out[k] = v
+  }
+  return out
+}
+
+// 7.0 qqc: top-level JSON fields only. null -> "", string -> its content,
+// anything else -> the raw JSON text of the value (trimEnd).
+function ginJsonParams(text) {
+  const out = {}
+  const t = text.trim()
+  if (!t) return out
+  const obj = JSON.parse(t)
+  if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('JSON request body must be an object')
+  let i = 1
+  const ws = () => { while (i < t.length && ' \t\n\r'.includes(t[i])) i++ }
+  const str = () => { let j = i + 1; while (j < t.length) { const c = t[j]; if (c === '"') return j + 1; j += c === '\\' ? 2 : 1 } throw new Error('bad JSON') }
+  ws()
+  while (i < t.length && t[i] !== '}') {
+    const ke = str(); const key = JSON.parse(t.slice(i, ke)); i = ke
+    ws(); i++; ws()
+    const vs = i
+    if (t[i] === '"') { i = str() } else {
+      let depth = 0
+      while (i < t.length) {
+        const c = t[i]
+        if (c === '"') { i = str(); continue }
+        if (c === '{' || c === '[') depth++
+        else if (c === '}' || c === ']') { if (depth === 0) break; depth-- }
+        else if (c === ',' && depth === 0) break
+        i++
+      }
+    }
+    const v = obj[key]
+    out[key] = v === null ? '' : (typeof v === 'string' ? v : t.slice(vs, i).trimEnd())
+    ws(); if (t[i] === ',') { i++; ws() }
+  }
+  return out
+}
+
+function ginSign(path, params, key, sec) {
+  const all = { ...params, __device_id: GIN_DEVICE_ID.slice(0, 50), __path: path, __timestamp: String(sec) }
+  const enc = new TextEncoder()
+  const keys = Object.keys(all).sort((a, b) => {
+    const x = enc.encode(a), y = enc.encode(b)
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] - y[i]
+    return x.length - y.length
+  })
+  return `${sec}.` + md5hex(keys.map(k => `${k}=${all[k]}`).join('&') + '&' + key)
+}
+
+async function handleGin70(request, url, env, corsHeaders) {
+  const json = (obj, status = 200) => new Response(JSON.stringify(obj),
+    { status, headers: { 'Content-Type': 'application/json', ...corsHeaders } })
+  const rawPath = url.pathname.slice(4) || '/' // strip "/v7g"
+  const path = rawPath.replace(GIN_PATH_RX, '$1smobile')
+  if (GIN_BLOCKED.some(rx => rx.test(rawPath) || rx.test(path))) {
+    if (rawPath.includes('/websocket')) return new Response('not available', { status: 404, headers: corsHeaders })
+    return json({ code: 500, message: 'BannerHub: not forwarded', data: null })
+  }
+  const key = env.GIN_SIGN_KEY
+  if (!key) return json({ code: 500, message: 'BannerHub: gateway signing not configured', data: null })
+  const method = request.method.toUpperCase()
+  let body = null
+  let params = {}
+  const ctype = (request.headers.get('Content-Type') || '').toLowerCase()
+  if (method === 'GET' || method === 'HEAD') {
+    params = ginQueryParams(url.search, true)
+  } else {
+    body = await request.text()
+    if (ctype.includes('application/json')) params = ginJsonParams(body)
+    else if (ctype.includes('application/x-www-form-urlencoded')) params = ginQueryParams(body, false)
+    else if (body && body.trim()) return json({ code: 500, message: 'BannerHub: unsupported body', data: null })
+  }
+  params.clientparams = GIN_CLIENTPARAMS
+  const ms = Date.now()
+  const headers = {
+    'Accept': 'application/json',
+    'Accept-Language': 'en',
+    'X-Device-Id': GIN_DEVICE_ID,
+    'clientparams': GIN_CLIENTPARAMS,
+    'api': 'smobile',
+    'time': String(ms),
+    'sign': ginSign(path, params, key, Math.floor(ms / 1000)),
+  }
+  if (body !== null && ctype) headers['Content-Type'] = request.headers.get('Content-Type')
+  const res = await fetch(`${GIN_UPSTREAM}${path}${url.search}`, { method, headers, body })
+  const masked = maskAuthFailure70(res.status, await res.text())
+  return new Response(masked.body, {
+    status: masked.status,
+    headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/json', ...corsHeaders },
+  })
+}
+
 // /v7 + /v7p only: reporting endpoints answered here and never forwarded.
 // (The 201-50 plugin already drops device-perf, heartbeats and events on the
 // device; these cover the 7.0 host and older/other builds.)
@@ -1154,6 +1322,16 @@ export default {
     }
 
     const time = Math.floor(Date.now() / 1000).toString()
+
+    // ── 7.0 Gin gateway proxy (BannerHub v7 host + 202 plugin) ────────────
+    if (url.pathname === '/v7g' || url.pathname.startsWith('/v7g/')) {
+      try {
+        return await handleGin70(request, url, env, corsHeaders)
+      } catch (e) {
+        return new Response(JSON.stringify({ code: 500, message: `v7g proxy error: ${e.message}`, data: null }),
+          { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders } })
+      }
+    }
 
     try {
       // ── PC engine plugin manifest (GameHub 6.1.0+) ─────────────────────────
