@@ -2131,3 +2131,11 @@ deploy.
 - **Game Library 101** (XiaoJi's unmodified build) for `plugin_name=gamelibrary` (schema 1): before, the schema-keyed table answered it with the 6.x `pcengine-100-1` APK. XiaoJi's catalog returns `data:null` to anonymous callers, so the Worker serves it from the same prerelease (`gamelibrary-101-1-xiaoji.apk`, md5 14febc889614c032f606ace49c6bac71, 179,978,413 B, streamed, 5.5 s live). Other non-pcengine names → `data: null`. Device: Steam OS → Steam sign-in screen.
 - 7.0 loading-tips / layout calls skip the 6.x re-sign block (gave 400) → 7.0 passthrough.
 - Harness `tools/pcengine-plugin-700/worker_local_test.mjs`: ALL PASS (expectations now 202). Rollback version before these deploys: ecbf3987 (= 8a85cc12 + secret).
+
+## 2026-12-13 — v7: GameHub 7.0 catalog overlay (feat/v7-plugin-200 43667cf, DEPLOYED, device-proven RM12)
+
+- Source: GameHub 7.0 English `sp_winemu_unified_resources.xml` from the Odin (2026-12-12, 294 entries). `tools/v7-catalog/gen_overlay.py` builds `V70_OVERLAY` (in the Worker between BEGIN/END markers): 45 components missing from our catalog (11 FEX, 3 GameHub Cross86, 13 GPU drivers incl. 3 Mali rutabaga, 2 DXVK, 3 VKD3D, steam_client_1030, 12 game fixes/configs; ids 20000 + GameHub id) + 19 newer files for existing names (our id kept) + Firmware 1.6.7 (vc55) + proton11.0-arm64x 1.2.8.
+- Applied ONLY when `is70` (/v7, /v7p): getAllComponentList, getComponentList, getComponentDetail, getImagefsList/Detail, getContainerList/Detail. /v6, /v6p and 5.x answers byte-identical (harness "unchanged" list + live md5 of 7 routes before/after deploy).
+- Files: 64 uploaded to the `Components` release as `<md5>.<last extension>` (2 already there); all 66 links HEAD 200 with the right size. GameHub CDN links in the XML expire 2026-12-19.
+- Device (RM12, BannerHub v7 pre13): launch auto-installed Firmware 1.6.7, game ran with GameHub Cross86-20261211 downloaded from our release. Not yet tried: the new FEX builds, the new drivers, proton11 1.2.8, steam_client_1030.
+- Refresh later: copy a newer XML, run the generator against the live /v7p getAllComponentList, upload missing `<md5>.<ext>` files, replace the marker block, harness, deploy.
