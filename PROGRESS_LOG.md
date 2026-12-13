@@ -2,14 +2,6 @@
 
 Chronological record of significant changes to the catalog data, the Cloudflare Worker, and the build system. Newest entries at the bottom.
 
-## 2026-12-13 — v7: Gin gateway proxy /v7g, PC Engine plugin 202-50, Game Library 101 (feat/v7-plugin-200, DEPLOYED, device-proven RM12)
-
-- **/v7g** (`handleGin70`): BannerHub v7 host (`cv0.b`) + plugin 202 (`ce.a`) send their api-international/cn-gamehub.xiaoji.com calls here. The Worker signs them like 7.0 does (path `/x/mobile/vN` → `/x/smobile/vN`, header `api: smobile`, `sign = <sec>.md5(sorted k=v params + clientparams + __device_id + __path + __timestamp + "&" + key)`, key = public 7.0 app constant held as secret **GIN_SIGN_KEY**) with one generic identity (fixed device id + generic clientparams), so XiaoJi never sees the user's IP or device. Blocked here: presence websocket, task-center (playtime/points), feature-release snapshot, Steam accelerator rules. Account endpoints answer 401 upstream (no 7.0 login) → masked to code 500. Signing verified live against XiaoJi (vcontroller icon packs 200).
-- **Plugin 202-50** = 201 + E9 (`ce.a` → `/v7g`), c79 bootstrap 202; `build.sh` takes `PLUGIN_VERSION` (default 202). Asset on prerelease `pcengine-plugin-700` (md5 a18db56adfc1f77c7b30908fea893e4f, 24,872,696 B). Device: auto-update 201 → 202, games run.
-- **Game Library 101** (XiaoJi's unmodified build) for `plugin_name=gamelibrary` (schema 1): before, the schema-keyed table answered it with the 6.x `pcengine-100-1` APK. XiaoJi's catalog returns `data:null` to anonymous callers, so the Worker serves it from the same prerelease (`gamelibrary-101-1-xiaoji.apk`, md5 14febc889614c032f606ace49c6bac71, 179,978,413 B, streamed, 5.5 s live). Other non-pcengine names → `data: null`. Device: Steam OS → Steam sign-in screen.
-- 7.0 loading-tips / layout calls skip the 6.x re-sign block (gave 400) → 7.0 passthrough.
-- Harness `tools/pcengine-plugin-700/worker_local_test.mjs`: ALL PASS (expectations now 202). Rollback version before these deploys: ecbf3987 (= 8a85cc12 + secret).
-
 ## 2026-12-12 — BannerHub v7: PC Engine plugin 201-50 (schema 50) + Worker /v7 /v7p (branch `feat/v7-plugin-200`, NOT deployed, no release)
 
 **Why:** GameHub 7.0.0 (English) only installs PC Engine plugins with schema 50 (`SCHEMA_VERSION` meta must be 50; our 111-7 is schema 7). The stock 200-50 talks to XiaoJi directly, picks the Test server (dev2, 401) when the host is debuggable, and reports telemetry. BannerHub v7 needs its own patched 200-50 behind the Worker.
@@ -2131,3 +2123,11 @@ deploy.
 - Device-proven: full injector loop (GPU zip + DXVK wcp + FEX wcp mapped at launch), remove/re-inject with no prompt, 609 GHL → 1.0.2 GHL in place.
 - Deferred/open: privacy backlog (plugin -p7, ad/websocket stubs, Haima claim, 6.3.1 capture); Steam chat/voice; 609→631 DB migration; Brasil V3 port candidates (recon only).
 - Side thread: Bannerlator 3.1.3-pre3 add-exe CME crash root-caused (255032b9 / 2.9.6) + fixed `79c972b` on feat/linux-gamescope-runtime; test pubg staged.
+
+## 2026-12-13 — v7: Gin gateway proxy /v7g, PC Engine plugin 202-50, Game Library 101 (feat/v7-plugin-200, DEPLOYED, device-proven RM12)
+
+- **/v7g** (`handleGin70`): BannerHub v7 host (`cv0.b`) + plugin 202 (`ce.a`) send their api-international/cn-gamehub.xiaoji.com calls here. The Worker signs them like 7.0 does (path `/x/mobile/vN` → `/x/smobile/vN`, header `api: smobile`, `sign = <sec>.md5(sorted k=v params + clientparams + __device_id + __path + __timestamp + "&" + key)`, key = public 7.0 app constant held as secret **GIN_SIGN_KEY**) with one generic identity (fixed device id + generic clientparams), so XiaoJi never sees the user's IP or device. Blocked here: presence websocket, task-center (playtime/points), feature-release snapshot, Steam accelerator rules. Account endpoints answer 401 upstream (no 7.0 login) → masked to code 500. Signing verified live against XiaoJi (vcontroller icon packs 200).
+- **Plugin 202-50** = 201 + E9 (`ce.a` → `/v7g`), c79 bootstrap 202; `build.sh` takes `PLUGIN_VERSION` (default 202). Asset on prerelease `pcengine-plugin-700` (md5 a18db56adfc1f77c7b30908fea893e4f, 24,872,696 B). Device: auto-update 201 → 202, games run.
+- **Game Library 101** (XiaoJi's unmodified build) for `plugin_name=gamelibrary` (schema 1): before, the schema-keyed table answered it with the 6.x `pcengine-100-1` APK. XiaoJi's catalog returns `data:null` to anonymous callers, so the Worker serves it from the same prerelease (`gamelibrary-101-1-xiaoji.apk`, md5 14febc889614c032f606ace49c6bac71, 179,978,413 B, streamed, 5.5 s live). Other non-pcengine names → `data: null`. Device: Steam OS → Steam sign-in screen.
+- 7.0 loading-tips / layout calls skip the 6.x re-sign block (gave 400) → 7.0 passthrough.
+- Harness `tools/pcengine-plugin-700/worker_local_test.mjs`: ALL PASS (expectations now 202). Rollback version before these deploys: ecbf3987 (= 8a85cc12 + secret).
