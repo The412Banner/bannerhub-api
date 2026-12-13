@@ -84,6 +84,18 @@ const same = [
   ['/card/getIndexList', post({ token: 'fake', page: 1 })],
   ['/v6/game/v3/getGameDetail?id=5', { headers: { sign: 's' } }],
   ['/v7x/simulator/v3/getAllComponentList'],
+  // v6 must stay byte-identical when the 7.0-only V70_OVERLAY changes
+  ['/v6p/simulator/v2/getAllComponentList?page=1&page_size=1000'],
+  ['/v6p/simulator/v2/getComponentList?type=1&page=1&page_size=500'],
+  ['/v6p/simulator/v2/getComponentList?type=2&page=1&page_size=500'],
+  ['/v6/simulator/v2/getAllComponentList'],
+  ['/v6p/simulator/v2/getContainerList'],
+  ['/v6p/simulator/v2/getContainerDetail?id=11'],
+  ['/v6p/simulator/v2/getImagefsList'],
+  ['/v6p/simulator/v2/getImagefsDetail?id=1'],
+  ['/v6/simulator/v2/getImagefsDetail?id=1'],
+  ['/simulator/v2/getAllComponentList'],
+  ['/simulator/v2/getImagefsDetail'],
 ]
 for (const [p, init] of same) {
   const a = await call(W0, p, init), b = await call(W1, p, init)
@@ -106,7 +118,18 @@ const bad = all.filter((e) => req.some((k) => e[k] === undefined))
 check('v7p getAllComponentList = v6p shape, required fields present', r.up.length === 0 && all.length > 100 && bad.length === 0,
   `rows=${all.length} missingReq=${bad.length}`)
 const v6 = JSON.parse((await call(W1, '/v6p/simulator/v2/getAllComponentList?page=1&page_size=1000')).body)
-check('v7p getAllComponentList identical to v6p', JSON.stringify(v6.data) === JSON.stringify(j.data))
+{
+  // 7.0 = v6 catalog + V70_OVERLAY (replaced by name, new rows appended)
+  const v6names = new Set(v6.data.list.map((e) => e.name))
+  const added = all.filter((e) => !v6names.has(e.name))
+  const fex = all.filter((e) => e.name === 'Fex_20261207')
+  const vc = all.find((e) => e.name === 'vcredist2015'), vc6 = v6.data.list.find((e) => e.name === 'vcredist2015')
+  check('v7p getAllComponentList = v6p + 7.0 overlay', added.length === 45 && all.length === v6.data.list.length + 45 &&
+    fex.length === 1 && fex[0].sub_type === 'Fex' && vc && vc6 && vc.id === vc6.id && vc.file_md5 !== vc6.file_md5,
+    `v6=${v6.data.list.length} v7=${all.length} added=${added.length}`)
+  const ids = all.map((e) => e.id)
+  check('v7p overlay ids unique', new Set(ids).size === ids.length)
+}
 r = await call(W1, '/v7p/simulator/v3/getComponentList?type=2&page=1&page_size=200')
 j = JSON.parse(r.body)
 check('v7p getComponentList GET type filter', j.data.list.length > 0 && j.data.list.every((e) => e.type === 2), `rows=${j.data.list.length}`)
@@ -116,9 +139,20 @@ j = JSON.parse(r.body)
 check('v7p getComponentDetail from own catalog', r.up.length === 0 && j.code === 200 && j.data.id === anyId && j.data.fileType === 4)
 r = await call(W1, '/v7p/simulator/v3/getComponentDetail?id=999999')
 check('v7p getComponentDetail unknown id -> 404 code, no upstream', r.up.length === 0 && JSON.parse(r.body).code === 404)
-for (const p of ['getContainerList', 'getImagefsList', 'getImagefsDetail?id=1', 'getDefaultComponent', 'getContainerDetail?id=2']) {
+for (const p of ['getDefaultComponent', 'getContainerDetail?id=2']) {
   const a = await call(W1, `/v7p/simulator/v3/${p}`), b = await call(W1, `/v6p/simulator/v2/${p}`)
   check(`v7p ${p} == v6p`, a.body === b.body && a.up.length === 0)
+}
+{
+  const il = JSON.parse((await call(W1, '/v7p/simulator/v3/getImagefsList')).body)
+  const idt = JSON.parse((await call(W1, '/v7p/simulator/v3/getImagefsDetail?id=1')).body)
+  check('v7p imagefs = GameHub 7 firmware 1.6.7', il.data[0].version === '1.6.7' && il.data[0].version_code === 55 &&
+    idt.data.version === '1.6.7' && /^[0-9a-f]{32}$/.test(idt.data.file_md5))
+  const cl = JSON.parse((await call(W1, '/v7p/simulator/v3/getContainerList')).body)
+  const p11 = cl.data.filter((c) => c.name === 'proton11.0-arm64x')
+  const cd = JSON.parse((await call(W1, `/v7p/simulator/v3/getContainerDetail?id=${p11[0]?.id}`)).body)
+  check('v7p container proton11.0-arm64x = 1.2.8 (list + detail)', p11.length === 1 && p11[0].version === '1.2.8' &&
+    p11[0].isSteam === 1 && cd.data && cd.data.version === '1.2.8')
 }
 r = await call(W1, '/v7p/simulator/v3/executeScript', post({ game_id: '1', steam_appid: '', gpu_vendor: 'Qualcomm', gpu_version: '', gpu_device_name: '', gpu_system_driver_version: '', game_type: 0 }))
 j = JSON.parse(r.body)
