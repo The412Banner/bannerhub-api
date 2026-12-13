@@ -94,7 +94,7 @@ for (const [p, init] of same) {
 // 2) new /v7 + /v7p behaviour
 let r = await call(W1, '/v7/game/mobile/v1/plugin/latest?plugin_name=pcengine&plugin_version=200&schema_version=50')
 let j = JSON.parse(r.body)
-check('v7 plugin manifest schema 50 -> 201', j.data.update_type === 'plugin' && j.data.plugin_version === '201' &&
+check('v7 plugin manifest schema 50 -> 202', j.data.update_type === 'plugin' && j.data.plugin_version === '202' &&
   j.data.schema_version === '50' && j.data.plugin_name === 'pcengine' && /^[0-9a-f]{32}$/.test(j.data.md5) &&
   /^[0-9a-f]{64}$/.test(j.data.sha256) && typeof j.data.file_size === 'number' && j.data.apk_url.startsWith('https://') &&
   !j.data.apk_url.includes('?'), JSON.stringify(j.data))
@@ -217,7 +217,7 @@ try {
   const q = '?plugin_name=pcengine&plugin_version=200&schema_version=50'
   const r7 = await call(W1, '/v7/game/mobile/v1/plugin/latest' + q)
   const m = host70ParseManifest(r7.body, 'pcengine', 50)
-  check('7.0 host contract: compact manifest accepted (envelope, string fields, apk_url, md5/sha256, size, canonical JSON)', m.versionCode === 201)
+  check('7.0 host contract: compact manifest accepted (envelope, string fields, apk_url, md5/sha256, size, canonical JSON)', m.versionCode === 202)
   if (ASSET_DIR) {
     const bytes = await host70Download(W1, m)
     check('7.0 host contract: APK served from the declared apk_url, length + sha256 + md5 match', bytes.length === m.size)

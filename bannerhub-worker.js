@@ -163,17 +163,23 @@ const PCENGINE_PLUGIN_BY_SCHEMA = {
     updateType: 'plugin',
     pluginName: 'pcengine',
     schemaVersion: '50',
-    pluginVersion: '201',
-    apkUrl: 'https://bannerhub-api.the412banner.workers.dev/v7/pcengine-plugin/pcengine-201-50-bannerhub-v7.apk',
-    md5: '68ddcfc72c36e58ba59b77c001f94e07',
-    sha256: '27f344ebef7a776bd7fb8981037c76ebafb96088485e9c10d14b0e7b1297dcef',
-    fileSize: 24868600,
+    // 202 = 201 + E9 (Gin gateway host ce.a -> /v7g). Previous: 201, md5
+    // 68ddcfc72c36e58ba59b77c001f94e07, 24868600 B (still served below).
+    pluginVersion: '202',
+    apkUrl: 'https://bannerhub-api.the412banner.workers.dev/v7/pcengine-plugin/pcengine-202-50-bannerhub-v7.apk',
+    md5: 'a18db56adfc1f77c7b30908fea893e4f',
+    sha256: 'ac8563e76c810678cec4dc7d5dd28b19dc3d5aef219f090713d0bf039ca78834',
+    fileSize: 24872696,
   },
 }
 
 // Files the Worker serves itself at /v7/pcengine-plugin/<name> (see the
 // schema-50 note above). name -> release asset + the exact length expected.
 const PCENGINE_PLUGIN_FILES_V70 = new Map([
+  ['pcengine-202-50-bannerhub-v7.apk', {
+    sourceUrl: 'https://github.com/The412Banner/bannerhub-api/releases/download/pcengine-plugin-700/pcengine-202-50-bannerhub-v7.apk',
+    fileSize: 24872696,
+  }],
   ['pcengine-201-50-bannerhub-v7.apk', {
     sourceUrl: 'https://github.com/The412Banner/bannerhub-api/releases/download/pcengine-plugin-700/pcengine-201-50-bannerhub-v7.apk',
     fileSize: 24868600,

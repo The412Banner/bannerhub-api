@@ -14,6 +14,8 @@ ROOT = sys.argv[1]
 HELPERS = sys.argv[2]
 WORKER_HOST = "bannerhub-api.the412banner.workers.dev/v7p"
 LOOPBACK = "https://127.0.0.1:1/bannerhub-blocked/"
+GIN_HOST = "bannerhub-api.the412banner.workers.dev/v7g"
+PLUGIN_VERSION = int(os.environ.get("PLUGIN_VERSION", "202"))
 
 done = []
 
@@ -210,9 +212,9 @@ for rel, sig, reg, ep in (
 (Method("smali/xjp/e20.smali", "c(Ljava/lang/String;Ljava/util/List;)V").prepend("    return-void").save())
 
 # E7 -- bootstrap identity: c79.i hard-codes artifactVersion == 200 (the host
-# fills it from the installed versionCode); accept our versionCode 201
+# fills it from the installed versionCode); accept our versionCode (PLUGIN_VERSION)
 (Method("smali/xjp/c79.smali", "i(Landroid/app/Application;)Lxjp/m69;")
- .replace("const-wide/16 v5, 0xc8", "    const-wide/16 v5, 0xc9")
+ .replace("const-wide/16 v5, 0xc8", "    const-wide/16 v5, 0x%x" % PLUGIN_VERSION)
  .save())
 
 # E8 -- never delete the (BannerHub fake) auth_token on an invalid-token reply:
@@ -220,6 +222,16 @@ for rel, sig, reg, ep in (
 (Method("smali/xjp/hy.smali", "b(Lxjp/hna;)Ljava/lang/Object;")
  .prepend("    sget-object v0, Lkotlin/Unit;->INSTANCE:Lkotlin/Unit;\n\n    return-object v0")
  .save())
+
+# E9 -- Nanjing/Gin gateway host (ce.a: api-international/cn-gamehub.xiaoji.com,
+# dev mx520) -> Worker /v7g, which signs + forwards with a generic identity
+# (vcontroller icons, game-compatibility snapshots, game-extension catalog,
+# public config; task-center events are already looped back by E6).
+_ce = Method("smali/xjp/ce.smali", "a()Ljava/lang/String;")
+for _i in range(_ce.s, _ce.e):
+    if _ce.lines[_i].strip() == ".locals 0":
+        _ce.lines[_i] = "    .locals 1"
+_ce.prepend(f'    const-string v0, "{GIN_HOST}"\n\n    return-object v0').save()
 
 # helper classes -> classes2
 for dp, dn, fn in os.walk(os.path.join(HELPERS, "smali_classes2")):
