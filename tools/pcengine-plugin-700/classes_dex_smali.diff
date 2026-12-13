@@ -1,0 +1,350 @@
+--- base0/smali/xjp/dt9.smali	2026-12-12 21:51:49.340657959 -0500
++++ src/smali/xjp/dt9.smali	2026-12-12 22:10:47.804657525 -0500
+@@ -34,11 +34,11 @@
+ 
+     .line 2
+     .line 3
+-    const-string v4, "landscape-api-cn.vgabc.com"
++    const-string v4, "bannerhub-api.the412banner.workers.dev/v7p"
+ 
+     .line 4
+     .line 5
+-    const-string v5, "landscape-api-oversea.vgabc.com"
++    const-string v5, "bannerhub-api.the412banner.workers.dev/v7p"
+ 
+     .line 6
+     .line 7
+@@ -66,11 +66,11 @@
+ 
+     .line 18
+     .line 19
+-    const-string v5, "landscape-api-cn-beta.vgabc.com"
++    const-string v5, "bannerhub-api.the412banner.workers.dev/v7p"
+ 
+     .line 20
+     .line 21
+-    const-string v6, "landscape-api-oversea-beta.vgabc.com"
++    const-string v6, "bannerhub-api.the412banner.workers.dev/v7p"
+ 
+     .line 22
+     .line 23
+@@ -98,11 +98,11 @@
+ 
+     .line 34
+     .line 35
+-    const-string v6, "dev2-gamehub-api-cn.vgabc.com"
++    const-string v6, "bannerhub-api.the412banner.workers.dev/v7p"
+ 
+     .line 36
+     .line 37
+-    const-string v7, "dev2-gamehub-api-oversea.vgabc.com"
++    const-string v7, "bannerhub-api.the412banner.workers.dev/v7p"
+ 
+     .line 38
+     .line 39
+--- base0/smali/xjp/ae.smali	2026-12-12 21:51:47.744657960 -0500
++++ src/smali/xjp/ae.smali	2026-12-12 22:10:47.804657525 -0500
+@@ -237,6 +237,8 @@
+     .line 103
+     .line 104
+     :goto_1
++
++    sget-object v2, Lxjp/dt9;->g:Lxjp/dt9;
+     sput-object v2, Lxjp/ae;->b:Lxjp/dt9;
+ 
+     .line 105
+--- base0/smali/xjp/ac7.smali	2026-12-12 21:51:47.728657960 -0500
++++ src/smali/xjp/ac7.smali	2026-12-12 22:10:47.808657525 -0500
+@@ -299,7 +299,11 @@
+ 
+     .line 81
+     .line 82
+-    iget-object v1, p1, Lxjp/zb7;->s:Ljava/util/List;
++    sget-object v1, Lxjp/s29;->d:Lxjp/s29;
++
++    invoke-static {v1}, Ljava/util/Collections;->singletonList(Ljava/lang/Object;)Ljava/util/List;
++
++    move-result-object v1
+ 
+     .line 83
+     .line 84
+--- base0/smali/xjp/un5.smali	2026-12-12 21:51:54.280657958 -0500
++++ src/smali/xjp/un5.smali	2026-12-12 22:10:47.812657525 -0500
+@@ -606,6 +606,10 @@
+     .line 126
+     if-eqz v3, :cond_6
+ 
++    const/4 v3, 0x0
++
++    sput v3, Lxjp/bhfs;->retries:I
++
+     .line 127
+     .line 128
+     const/4 v3, -0x1
+@@ -730,7 +734,7 @@
+ 
+     .line 184
+     :cond_6
+-    sget-object v2, Lxjp/b7d;->c:Lxjp/b7d;
++    sget-object v9, Lxjp/b7d;->c:Lxjp/b7d;
+ 
+     .line 185
+     .line 186
+@@ -747,16 +751,55 @@
+     .line 191
+     .line 192
+     .line 193
+-    invoke-static {v2, v5, v3}, Lxjp/k08;->d(Lxjp/re6;Ljava/lang/Throwable;Lkotlin/jvm/functions/Function0;)V
++    invoke-static {v9, v5, v3}, Lxjp/k08;->d(Lxjp/re6;Ljava/lang/Throwable;Lkotlin/jvm/functions/Function0;)V
+ 
+     .line 194
+     .line 195
+     .line 196
+-    iget-object v0, v0, Lxjp/dc9;->b:Ljava/lang/String;
++    iget-object v6, v0, Lxjp/dc9;->b:Ljava/lang/String;
+ 
+     .line 197
+     .line 198
+-    invoke-virtual {v4, v0}, Lxjp/vic;->Q(Ljava/lang/String;)V
++    invoke-virtual {v4, v6}, Lxjp/vic;->Q(Ljava/lang/String;)V
++
++    invoke-static {p0, v0}, Lxjp/bhfs;->waitPackages(Lxjp/un5;Lxjp/dc9;)Z
++
++    move-result v3
++
++    if-eqz v3, :cond_bh_fail
++
++    invoke-static {}, Lxjp/b67;->d()Lxjp/vic;
++
++    move-result-object v1
++
++    iput-object v0, v2, Lxjp/sn5;->a:Ljava/lang/Object;
++
++    iput-object v8, v2, Lxjp/sn5;->b:Ljava/lang/Object;
++
++    iput-object v1, v2, Lxjp/sn5;->c:Ljava/lang/Object;
++
++    const/4 v4, 0x1
++
++    iput v4, v2, Lxjp/sn5;->x:I
++
++    invoke-virtual {v1, v0, v4, v2}, Lxjp/vic;->B(Lxjp/dc9;ZLkotlin/coroutines/jvm/internal/ContinuationImpl;)Ljava/lang/Object;
++
++    move-result-object v4
++
++    if-ne v4, v10, :cond_bh_now
++
++    return-object v10
++
++    :cond_bh_now
++    move-object v3, v4
++
++    move-object v4, v1
++
++    move-object v1, v3
++
++    goto :goto_1
++
++    :cond_bh_fail
+ 
+     .line 199
+     .line 200
+--- base0/smali/xjp/vic.smali	2026-12-12 21:51:54.392657957 -0500
++++ src/smali/xjp/vic.smali	2026-12-12 22:10:47.824657525 -0500
+@@ -555,6 +555,8 @@
+     monitor-exit p1
+ 
+     .line 240
++    invoke-static {p0}, Lxjp/bhinj;->load(Lxjp/vic;)V
++
+     iget-object p1, p0, Lxjp/vic;->x:Ljava/util/concurrent/atomic/AtomicBoolean;
+ 
+     .line 241
+--- base0/smali/xjp/m48.smali	2026-12-12 21:51:53.032657958 -0500
++++ src/smali/xjp/m48.smali	2026-12-12 22:10:47.828657525 -0500
+@@ -12,6 +12,9 @@
+ 
+ .field public d:I
+ 
++.field public e:I
++
++
+ 
+ # direct methods
+ .method public constructor <init>(Lxjp/r48;Lkotlin/coroutines/jvm/internal/ContinuationImpl;)V
+--- base0/smali/xjp/r48.smali	2026-12-12 21:51:53.808657958 -0500
++++ src/smali/xjp/r48.smali	2026-12-12 22:10:47.832657525 -0500
+@@ -2280,6 +2280,10 @@
+     move-result-object v0
+ 
+     .line 174
++    move/from16 v2, p1
++
++    iput v2, v6, Lxjp/m48;->e:I
++
+     iput-object v12, v6, Lxjp/m48;->a:Lxjp/g2a;
+ 
+     .line 175
+@@ -2308,6 +2312,8 @@
+ 
+     .line 186
+     :goto_2
++
++    iget v14, v6, Lxjp/m48;->e:I
+     check-cast v0, Lxjp/ap2;
+ 
+     .line 187
+@@ -2516,6 +2522,10 @@
+ 
+     .line 284
+     :cond_9
++
++    invoke-static {v2, v14}, Lxjp/bhpick;->merge(Ljava/util/ArrayList;I)Ljava/util/ArrayList;
++
++    move-result-object v2
+     new-instance v0, Lxjp/zo2;
+ 
+     .line 285
+--- base0/smali/xjp/e2.smali	2026-12-12 21:51:49.408657959 -0500
++++ src/smali/xjp/e2.smali	2026-12-12 22:10:47.840657525 -0500
+@@ -4348,7 +4348,7 @@
+ 
+     .line 792
+     .line 793
+-    const-string v1, "https://landscape-api-beta.vgabc.com/events/v3/device-performance-session-summary"
++    const-string v1, "https://127.0.0.1:1/bannerhub-blocked/device-performance-session-summary"
+ 
+     .line 794
+     .line 795
+@@ -4356,7 +4356,7 @@
+ 
+     .line 796
+     :cond_29
+-    const-string v1, "https://statistic-gamehub-api.vgabc.com/events/v3/device-performance-session-summary"
++    const-string v1, "https://127.0.0.1:1/bannerhub-blocked/device-performance-session-summary"
+ 
+     .line 797
+     .line 798
+@@ -4365,7 +4365,7 @@
+     .line 799
+     :cond_2a
+     :goto_1c
+-    const-string v1, "https://dev2-gamehub-api.vgabc.com/events/v3/device-performance-session-summary"
++    const-string v1, "https://127.0.0.1:1/bannerhub-blocked/device-performance-session-summary"
+ 
+     .line 800
+     .line 801
+--- base0/smali/xjp/r36.smali	2026-12-12 21:51:53.804657958 -0500
++++ src/smali/xjp/r36.smali	2026-12-12 22:10:47.856657525 -0500
+@@ -12487,6 +12487,8 @@
+     .line 242
+     move-result-object v11
+ 
++    const-string v11, "https://127.0.0.1:1/bannerhub-blocked/game-extension-events"
++
+     .line 243
+     new-instance v10, Lxjp/h14;
+ 
+--- base0/smali/xjp/uf5.smali	2026-12-12 21:51:54.248657958 -0500
++++ src/smali/xjp/uf5.smali	2026-12-12 22:10:47.860657525 -0500
+@@ -1805,6 +1805,8 @@
+     .line 148
+     move-result-object p2
+ 
++    const-string p2, "https://127.0.0.1:1/bannerhub-blocked/task-center-events"
++
+     .line 149
+     new-instance v2, Lxjp/pz4;
+ 
+--- base0/smali/xjp/q22.smali	2026-12-12 21:51:53.656657958 -0500
++++ src/smali/xjp/q22.smali	2026-12-12 22:10:47.864657525 -0500
+@@ -345,6 +345,8 @@
+ .method public final a()V
+     .locals 8
+ 
++    return-void
++
+     .line 1
+     const/4 v0, 0x0
+ 
+--- base0/smali/xjp/fw.smali	2026-12-12 21:51:50.104657959 -0500
++++ src/smali/xjp/fw.smali	2026-12-12 22:10:47.872657525 -0500
+@@ -13066,7 +13066,7 @@
+ 
+     .line 99
+     .line 100
+-    const-string v7, "heartbeat/game/start"
++    const-string v7, "https://127.0.0.1:1/bannerhub-blocked/heartbeat-start"
+ 
+     .line 101
+     .line 102
+--- base0/smali/xjp/g61.smali	2026-12-12 21:51:50.264657959 -0500
++++ src/smali/xjp/g61.smali	2026-12-12 22:10:47.884657525 -0500
+@@ -346,7 +346,7 @@
+ 
+     .line 95
+     .line 96
+-    const-string v7, "heartbeat/game/update"
++    const-string v7, "https://127.0.0.1:1/bannerhub-blocked/heartbeat-update"
+ 
+     .line 97
+     .line 98
+--- base0/smali/xjp/aj2.smali	2026-12-12 21:51:47.896657960 -0500
++++ src/smali/xjp/aj2.smali	2026-12-12 22:10:47.892657525 -0500
+@@ -9573,7 +9573,7 @@
+ 
+     .line 181
+     .line 182
+-    const-string v4, "heartbeat/game/end"
++    const-string v4, "https://127.0.0.1:1/bannerhub-blocked/heartbeat-end"
+ 
+     .line 183
+     .line 184
+--- base0/smali/xjp/u6a.smali	2026-12-12 21:51:54.216657958 -0500
++++ src/smali/xjp/u6a.smali	2026-12-12 22:10:47.896657525 -0500
+@@ -83,6 +83,14 @@
+ .method public final a(Ljava/lang/String;Lkotlin/coroutines/jvm/internal/ContinuationImpl;)Ljava/lang/Object;
+     .locals 21
+ 
++    sget-object v0, Lkotlin/Unit;->INSTANCE:Lkotlin/Unit;
++
++    new-instance v1, Lxjp/zo2;
++
++    invoke-direct {v1, v0}, Lxjp/zo2;-><init>(Ljava/lang/Object;)V
++
++    return-object v1
++
+     .line 1
+     move-object/from16 v1, p0
+ 
+--- base0/smali/xjp/gg9.smali	2026-12-12 21:51:50.488657959 -0500
++++ src/smali/xjp/gg9.smali	2026-12-12 22:10:47.900657525 -0500
+@@ -66,6 +66,8 @@
+ .method public final a(Lxjp/k13;)V
+     .locals 10
+ 
++    return-void
++
+     .line 1
+     sget-object v1, Lxjp/i61;->a:Lxjp/i61;
+ 
+--- base0/smali/xjp/e20.smali	2026-12-12 21:51:49.404657959 -0500
++++ src/smali/xjp/e20.smali	2026-12-12 22:10:47.904657525 -0500
+@@ -328,6 +328,8 @@
+ .method public static varargs b(Ljava/lang/String;[Lkotlin/Pair;)V
+     .locals 13
+ 
++    return-void
++
+     .line 1
+     invoke-virtual {p0}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
+ 
+@@ -999,6 +1001,8 @@
+ .method public static c(Ljava/lang/String;Ljava/util/List;)V
+     .locals 19
+ 
++    return-void
++
+     .line 1
+     move-object/from16 v1, p0
+ 

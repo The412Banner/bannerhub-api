@@ -126,7 +126,61 @@ const PCENGINE_PLUGIN_BY_SCHEMA = {
     sha256: '2d3743538f6988e62d522ebe4698683980696aa9623f85871b8a89aad0314ff7',
     fileSize: 27757319,
   },
+  // GameHub 7.0.0 (BannerHub v7) only accepts plugin schema 50. 201-50 =
+  // XiaoJi's 200-50 (jenkins-932-1b898dc781d8) re-signed with the v6/v7 key
+  // plus: Online (and Beta/Test) Gin hosts -> this Worker with the /v7p
+  // marker; Online env forced (a debuggable host picked Test = dev2, 401);
+  // HTTP/1.1 on every OkHttpClient; ImageFs install waits for the package
+  // instead of failing; Component Manager loader + picker merge; device-perf
+  // summaries, play-time heartbeats, BI queue, Firebase relay, extension and
+  // task-center events dropped on the device; launch gate always passes.
+  // Manifest: versionCode 201 / versionName "201-50-bannerhub-v7",
+  // SCHEMA_VERSION 50 and ABI unchanged. The 7.0 host checks the reply:
+  // update_type, echoed plugin_name/schema_version, plugin_version > 0,
+  // apk_url https without query, md5 ^[0-9a-f]{32}$, file_size a JSON number.
+  // Rollback: pcengine-200-50-bannerhub-v7-resigned.apk (genuine 200-50,
+  // re-signed only: pluginVersion '200', md5 3c9c7201ff30476240835e0ea3bb06ec,
+  // sha256 0248ad42e2160a38405d912ac635e521e3af6385d59a795223e9fcc6356ce9a8,
+  // 24049400 B) on the same release.
+  '50': {
+    updateType: 'plugin',
+    pluginName: 'pcengine',
+    schemaVersion: '50',
+    pluginVersion: '201',
+    apkUrl: 'https://github.com/The412Banner/bannerhub-api/releases/download/pcengine-plugin-700/pcengine-201-50-bannerhub-v7.apk',
+    md5: '06888ff5fcd14624583a1b852dcd95b8',
+    sha256: 'f3d7e20dcc0f11c0b7a82e23ab86005e70cae4654fbd5932f0a3621ebcbd2290',
+    fileSize: 24868600,
+  },
 }
+
+// GameHub 7.0 Gin v3 gateway (English build = oversea). Used ONLY for /v7 and
+// /v7p traffic the Worker does not answer itself (see the is70 passthrough).
+const GAMEHUB_API_V70 = 'https://landscape-api-oversea.vgabc.com'
+
+// /v7 + /v7p only: 7.0 request path -> the existing 6.x handler path.
+// Paths the 7.0 plugin calls (relative to its Gin host): simulator/v3/* via
+// its catalog repositories, jwt/refresh/token via TokenRefreshPlugin.
+const V70_PATH_ALIASES = new Map([
+  ['/simulator/v3/getAllComponentList', '/simulator/v2/getAllComponentList'],
+  ['/simulator/v3/getComponentList', '/simulator/v2/getComponentList'],
+  ['/simulator/v3/getContainerList', '/simulator/v2/getContainerList'],
+  ['/simulator/v3/getContainerDetail', '/simulator/v2/getContainerDetail'],
+  ['/simulator/v3/getDefaultComponent', '/simulator/v2/getDefaultComponent'],
+  ['/simulator/v3/getImagefsDetail', '/simulator/v2/getImagefsDetail'],
+  ['/simulator/v3/getImagefsList', '/simulator/v2/getImagefsList'],
+  ['/simulator/v3/executeScript', '/simulator/executeScript'],
+  ['/game/v3/cts/report', '/game/cts/report'],
+  ['/jwt/v3/refresh/token', '/jwt/refresh/token'],
+])
+
+// /v7 + /v7p only: reporting endpoints answered here and never forwarded.
+// (The 201-50 plugin already drops device-perf, heartbeats and events on the
+// device; these cover the 7.0 host and older/other builds.)
+const V70_REPORT_STUBS = new Set([
+  '/simulator/v3/diagnosis/launch-status', // {game_id, config_hash, launch_status}
+  '/events/v3/device-performance-session-summary',
+])
 
 // ============================================================
 // CHAT MODERATION & ROUTING
@@ -1003,10 +1057,43 @@ export default {
       url.pathname = url.pathname.slice(3) // keep the leading slash
     }
 
+    // GameHub 7.0 (BannerHub v7): "/v7" = patched 7.0 host, "/v7p" = our 201-50
+    // PC Engine plugin (its Gin host literal is ".../v7p"). Both also set is60,
+    // so every existing 6.x-only shape fix and stub applies; is70 adds the 7.0
+    // path aliases, the 7.0 JWT-refresh shape, the plugin's own catalog detail
+    // and a header-preserving passthrough to the 7.0 gateway. Disjoint from the
+    // /v6 and /v6p prefixes above, so 5.x and 6.x traffic never reaches it.
+    let is70 = false
+    if (!is60) {
+      if (url.pathname === '/v7p' || url.pathname === '/v7') {
+        is60 = true
+        is70 = true
+        isPlugin = url.pathname === '/v7p'
+        url.pathname = '/'
+      } else if (url.pathname.startsWith('/v7p/')) {
+        is60 = true
+        is70 = true
+        isPlugin = true
+        url.pathname = url.pathname.slice(4)
+      } else if (url.pathname.startsWith('/v7/')) {
+        is60 = true
+        is70 = true
+        url.pathname = url.pathname.slice(3)
+      }
+    }
+
+    // 7.0 moved the catalog to /simulator/v3/* (and a few others to */v3/*);
+    // the response shapes are unchanged for every required field (7.0
+    // EnvLayerEntity only adds optional dotnet_runtime/sub_type,
+    // GameEnvConfigEntity optional sync_type), so they reuse the 6.x handlers.
+    if (is70 && V70_PATH_ALIASES.has(url.pathname)) {
+      url.pathname = V70_PATH_ALIASES.get(url.pathname)
+    }
+
     // Diagnostic log — 2026-05-12 Brawlhalla install-failure triage.
     // Emit one line per request so Workers tail captures URL + method + is60.
     // Remove after the install-failure investigation closes.
-    console.log(`[REQ] ${request.method} ${is60 ? '/v6 ' : '5x  '}${url.pathname}${url.search}`)
+    console.log(`[REQ] ${request.method} ${is70 ? '/v7 ' : is60 ? '/v6 ' : '5x  '}${url.pathname}${url.search}`)
 
     const corsHeaders = {
       'Access-Control-Allow-Origin': '*',
@@ -1083,6 +1170,40 @@ export default {
             upgrade_msg: '',
           }],
           time,
+        }), { headers: { 'Content-Type': 'application/json', ...corsHeaders } })
+      }
+
+      // ── 7.0 only (/v7, /v7p): reporting stubs ────────────────────────────
+      // Answered here, nothing is forwarded or stored.
+      if (is70 && V70_REPORT_STUBS.has(url.pathname)) {
+        return new Response(JSON.stringify({ code: 200, msg: 'Success', data: null, time }),
+          { headers: { 'Content-Type': 'application/json', ...corsHeaders } })
+      }
+
+      // ── 7.0 only (/v7, /v7p): JWT refresh ────────────────────────────────
+      // The 7.0 plugin's TokenRefreshPlugin parses RefreshResponse
+      // {code, msg, data:{access_token, refresh_token}} (no `token` field), and
+      // only a data.error_code of REFRESH_TOKEN_EXPIRED/INVALID makes it drop
+      // its session. Echo the caller's own (BannerHub fake) token back so the
+      // refresh "succeeds" and the account row in egggame.db stays as seeded.
+      // The plugin builds this URL from its base host, so it arrives as
+      // /v7p/jwt/refresh/token (or /jwt/v3/refresh/token, aliased above).
+      if (is70 && url.pathname === '/jwt/refresh/token') {
+        let tok = request.headers.get('token') || ''
+        if (!tok) {
+          const auth = request.headers.get('Authorization') || ''
+          if (auth.startsWith('Bearer ')) tok = auth.slice(7)
+        }
+        if (!tok) tok = url.searchParams.get('token') || ''
+        if (!tok && request.method === 'POST') {
+          try {
+            const raw = await request.clone().text()
+            try { tok = String(JSON.parse(raw).token || '') } catch (e) { tok = new URLSearchParams(raw).get('token') || '' }
+          } catch (e) {}
+        }
+        if (!tok) tok = 'bannerhub'
+        return new Response(JSON.stringify({
+          code: 200, msg: 'Success', data: { access_token: tok, refresh_token: tok }, time,
         }), { headers: { 'Content-Type': 'application/json', ...corsHeaders } })
       }
 
@@ -1670,6 +1791,37 @@ export default {
         }), { headers: { 'Content-Type': 'application/json', ...corsHeaders } })
       }
 
+      // ── 7.0 only (/v7, /v7p): getComponentDetail?id=N from OUR catalog ────
+      // The 7.0 plugin asks for this when it resolves a download source for a
+      // component that has no cached source (e.g. a registry row loaded from
+      // prefs): p79 -> g2a("simulator/v3/getComponentDetail", {id}). Our ids
+      // (1300+) mean nothing to XiaoJi, so never forward it: look the id up in
+      // the same /v6-shaped catalog getAllComponentList serves and return the
+      // EnvLayerEntity as `data`.
+      if (is70 && url.pathname === '/simulator/v3/getComponentDetail') {
+        let id = url.searchParams.get('id')
+        if (id == null && request.method === 'POST') {
+          try {
+            const raw = await request.clone().text()
+            try { id = JSON.parse(raw).id } catch (e) { id = new URLSearchParams(raw).get('id') }
+          } catch (e) {}
+        }
+        const notFound = () => new Response(JSON.stringify({ code: 404, msg: 'Component not found', data: null, time }),
+          { headers: { 'Content-Type': 'application/json', ...corsHeaders } })
+        if (id == null || !/^-?\d+$/.test(String(id))) return notFound()
+        const res = await fetch(`${GITHUB_BASE}/simulator/v2/getAllComponentList`)
+        if (!res.ok) return notFound()
+        const data = await res.json()
+        let all = parseListField(data.data)
+        for (const e of all) remapSteamFor60(e)
+        all = all.filter(keepForSteamClientAllowlist60)
+        const hit = all.find((e) => String(e.id) === String(id))
+        if (!hit) return notFound()
+        reshapeFor60(hit)
+        return new Response(JSON.stringify({ code: 200, msg: 'Success', data: hit, time }),
+          { headers: { 'Content-Type': 'application/json', ...corsHeaders } })
+      }
+
       // getImagefsDetail: serves Firmware metadata. Both 5.x and 6.0 now serve
       // 1.4.2 — 6.0 from this inline is60 branch, 5.x from the static
       // simulator/v2/getImagefsDetail file. The Add-Game path on 5.x reads
@@ -1863,6 +2015,48 @@ export default {
           return new Response(JSON.stringify({
             code: 500, msg: `vjoy proxy error: ${e.message}`, time,
           }), { status: 500, headers: { 'Content-Type': 'application/json', ...corsHeaders } })
+        }
+      }
+
+      // ── 7.0 only (/v7, /v7p): passthrough to the 7.0 Gin gateway ──────────
+      // 7.0 signs requests in HEADERS (sign = "<ts>.<md5>", X-Device-Id, time,
+      // clientparams) over the query/body params + clientparams + __device_id +
+      // __path + __timestamp; the `token` header is not part of the signature.
+      // The 201-50 plugin's Gin host literal carries the /v7p marker inside the
+      // host field, so the path it signs is the path left after the marker is
+      // stripped here. Forward the caller's headers untouched (so its signature
+      // stays valid) and only swap `token` for the shared real token. The old
+      // generic proxy below strips every header and targets the 5.x host, which
+      // cannot work for v3 routes.
+      if (is70) {
+        let realToken = 'fake-token'
+        try {
+          const tokenDataStr = await env.TOKEN_STORE.get('bannerhub_token')
+          if (tokenDataStr) realToken = JSON.parse(tokenDataStr).token
+        } catch (e) {}
+        const fwdHeaders = {}
+        for (const [k, v] of request.headers.entries()) {
+          const lk = k.toLowerCase()
+          if (lk === 'host' || lk === 'connection' || lk === 'content-length' ||
+              lk === 'accept-encoding' || lk.startsWith('cf-') ||
+              lk.startsWith('x-forwarded') || lk === 'x-real-ip') continue
+          fwdHeaders[k] = v
+        }
+        fwdHeaders['token'] = realToken
+        const fwdBody = (request.method === 'GET' || request.method === 'HEAD') ? null : await request.text()
+        try {
+          const res = await fetch(`${GAMEHUB_API_V70}${url.pathname}${url.search}`, {
+            method: request.method,
+            headers: fwdHeaders,
+            body: fwdBody,
+          })
+          return new Response(await res.text(), {
+            status: res.status,
+            headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/json', ...corsHeaders },
+          })
+        } catch (e) {
+          return new Response(JSON.stringify({ code: 500, msg: `v7 proxy error: ${e.message}`, time }),
+            { status: 502, headers: { 'Content-Type': 'application/json', ...corsHeaders } })
         }
       }
 

@@ -2,6 +2,52 @@
 
 Chronological record of significant changes to the catalog data, the Cloudflare Worker, and the build system. Newest entries at the bottom.
 
+## 2026-12-12 — BannerHub v7: PC Engine plugin 201-50 (schema 50) + Worker /v7 /v7p (branch `feat/v7-plugin-200`, NOT deployed, no release)
+
+**Why:** GameHub 7.0.0 (English) only installs PC Engine plugins with schema 50 (`SCHEMA_VERSION` meta must be 50; our 111-7 is schema 7). The stock 200-50 talks to XiaoJi directly, picks the Test server (dev2, 401) when the host is debuggable, and reports telemetry. BannerHub v7 needs its own patched 200-50 behind the Worker.
+
+**Input:** stock `base.apk` from a 7.0.0 install, `com.xiaoji.egggame.plugin.pcengine` 200 / "200-50", BUILD_HASH `jenkins-932-1b898dc781d8`, sha256 `f3d43ade…71e4`, 24,049,398 B, signed by XiaoJi `f6dc8925…9775` (v3).
+
+**Built (local, `/root/work/bh7/plugin700/`):**
+
+| File | Size | md5 | sha256 |
+|---|---|---|---|
+| `pcengine-201-50-bannerhub-v7.apk` (serve) | 24,868,600 | `06888ff5fcd14624583a1b852dcd95b8` | `f3d7e20dcc0f11c0b7a82e23ab86005e70cae4654fbd5932f0a3621ebcbd2290` |
+| `pcengine-200-50-bannerhub-v7-resigned.apk` (rollback: genuine, re-signed only) | 24,049,400 | `3c9c7201ff30476240835e0ea3bb06ec` | `0248ad42e2160a38405d912ac635e521e3af6385d59a795223e9fcc6356ce9a8` |
+
+Both signed with `keystore/bannerhub.keystore` (cert `10895a31…894ce0ba`, same as the v6/v7 host), v3 verified. Patched APK vs stock: only `classes.dex`, `classes2.dex`, `AndroidManifest.xml`, `res/uy.png` and the signature files differ (CRC check); `classes3.dex`, all native libs, assets and `resources.arsc` are copied raw.
+
+**Build method (PRoot-safe, recipe in `tools/pcengine-plugin-700/`, `build.sh`):** `apktool d -r` → `patch_smali.py` (method-scoped, count-checked anchors) → `apktool b` with raw resources (no aapt2, so no SIGILL; 2 min) → take only classes.dex/classes2.dex → `zip -d`/`zip` into a copy of the stock APK → `axml_version.py` (versionCode 201, versionName appended to the manifest string pool) → zipalign → apksigner. Round trip proven first: rebuilding the unmodified smali gives the same type/proto/field/method/class counts (only unreferenced R8 marker strings drop). The patched dex was decoded again and matches the patch source (label names only). `build.sh` re-run from scratch gives the same classes.dex/classes2.dex/manifest/badge bytes (APK hash differs only by zip timestamps; the re-signed genuine is byte-identical). classes.dex ids after patch: methods 63,148 / fields 64,110 (limit 65,535).
+
+**Plugin edits (7.0 names; all in classes.dex unless noted):**
+1. `xjp/dt9.<clinit>` (server env enum): Online cn+oversea hosts `landscape-api-{cn,oversea}.vgabc.com` → `bannerhub-api.the412banner.workers.dev/v7p`; Beta + Test hosts → the same (safety net). The marker sits in the host field, so the plugin's path signer (`b35`/`n1a`) still recognises the host and signs `/simulator/v3/…` without the marker.
+2. `xjp/ae.<clinit>`: env forced to Online (`sget dt9.g` before `sput ae.b`), ignoring `server_environment` and `getDebug()`.
+3. `xjp/ac7.<init>(zb7)` (OkHttpClient constructor): protocols = `singletonList(Protocol.HTTP_1_1)` instead of `Builder.s` — covers every OkHttp/Ktor client in the plugin (6.3.1 patched only the Ktor engine).
+4. `xjp/un5.e(dc9,Function4,cont)` ("Install ImageFs" task): on "ImageFs package invalid" calls new `xjp/bhfs.waitPackages` (classes2; polls the registry until ImageFs + the task's container are Downloaded/Extracted/INSTALLED, 60×500 ms, max 3 in a row) and re-runs `vic.B(dc9,true)` from the local dc9/Function4 (p1/p2 are null on a resumed call — the 6.3.1 version jumped back to the fresh path); success resets `bhfs.retries`.
+5. `xjp/vic.<init>` (resource registry manager): after the unified store is loaded, `bhinj.load(vic)` (classes2) runs `vic.v("sp_bh_injected_components", jhc.class, fn)`; rows already Extracted/INSTALLED under the same name+category are skipped, incomplete rows ignored.
+6. `xjp/m48` new field `e:I`; `xjp/r48.c(type,page,size,cont)` (simulator/v3/getComponentList fetcher, reached by all 10 picker sites via `r48.b`): stores the type on the continuation, and at the success exit calls `bhpick.merge(list,type)` (classes2) which appends registry rows of that type that are Extracted/INSTALLED and not listed yet (translators must pass `es2.B()`, as catalog rows do).
+7. Telemetry (TELEMETRY_700.md PC-P1…P7): `xjp/e2.invokeSuspend` 3 device-performance URLs → `https://127.0.0.1:1/bannerhub-blocked/…` (P1); `xjp/q22.a()` → return-void, no sampling/start-up upload (P1b); heartbeat start/update/end path strings in `xjp/fw.v`, `xjp/g61.B`, `xjp/aj2.invokeSuspend` → loopback URLs (P2; failures are caught and logged by the tracker); `xjp/u6a.a(String,cont)` launch gate → returns `zo2(Unit)` at entry (P3: no server veto, token + Steam id no longer sent); `xjp/gg9.a(k13)` BI event queue → return-void (P4); `xjp/e20.b(String,Pair[])` and `xjp/e20.c(String,List)` Firebase relay → return-void (P5); task-center events (`xjp/uf5`) and game-extension events (`xjp/r36`) URLs → loopback after `ce.b()` (P7).
+8. `res/uy.png` (drawable/wine_logo, launch badge, byte-identical to 6.3.1's) → the BannerHub badge from -p6.
+9. Manifest: versionCode 200→201, versionName "201-50-bannerhub-v7" (host rule: printable, ≤128 chars); SCHEMA_VERSION 50, ABI, BUILD_HASH, entryClass untouched.
+
+**Not changed (open):** the Nanjing gateway `xjp/ce` (`api-international-gamehub.xiaoji.com`: public config, game-compat snapshots, feature flags, game-extension catalog, controller mappings, vcontroller icons) still goes to XiaoJi, as in 6.3.1. Moving it to the Worker means the Worker has to re-sign with XiaoJi's Nanjing scheme (the plugin only signs hosts in its own set; part of the body-flattening code did not decompile) — needs a deploy + device test first. 7.0 has no Box64 translator any more (FEX + new cross86); the plugin hides type-1 rows whose name/sub_type is not FEX/cross86, so our Box64 rows simply do not show.
+
+**Worker (`bannerhub-worker.js`, not deployed):**
+- `PCENGINE_PLUGIN_BY_SCHEMA['50']` → 201-50 on release `pcengine-plugin-700` (URL placeholder; asset not uploaded). Schema 5/7 and no-param manifests unchanged.
+- New prefixes `/v7` (host) and `/v7p` (plugin): set `is60` (all 6.x stubs/shape fixes apply) + new `is70`; only reachable when the path starts with exactly those markers.
+- `V70_PATH_ALIASES`: `simulator/v3/{getAllComponentList,getComponentList,getContainerList,getContainerDetail,getDefaultComponent,getImagefsDetail,getImagefsList}` → the v2 handlers, `simulator/v3/executeScript` → `/simulator/executeScript`, `game/v3/cts/report` → static stub, `jwt/v3/refresh/token` → refresh. 7.0 serializers checked against our output: EnvLayerEntity/EnvListData/GameEnvConfigEntity/BaseResult required fields unchanged (7.0 adds optional `dotnet_runtime`, `sub_type`, `sync_type`).
+- 7.0 JWT refresh reply `{code,msg,data:{access_token,refresh_token}}` echoing the caller's token (7.0 RefreshResponse has no `token` field).
+- `simulator/v3/getComponentDetail?id=` answered from our own catalog (7.0 plugin uses it to resolve a component download source; XiaoJi does not know our ids).
+- Report stubs (never forwarded): `simulator/v3/diagnosis/launch-status`, `events/v3/device-performance-session-summary`. Heartbeat stays on the existing is60 stub.
+- Everything else under `/v7`/`/v7p` → `https://landscape-api-oversea.vgabc.com` with the caller's headers kept (7.0 signs in headers; `token` is not signed) and `token` swapped for the shared real token. The old generic proxy (header-stripping, 5.x host) is untouched for every other client.
+- Local harness `tools/pcengine-plugin-700/worker_local_test.mjs` (old vs new Worker, fake network = repo files): 27 existing /v6, /v6p, bare and schema-5/7 requests give byte-identical responses and upstream calls; 21 new /v7p checks pass.
+
+**Proof level:** compiled + local Worker tests only. NOT device-tested, Worker NOT deployed, release NOT created.
+
+**Device test still owed:** host (other agent) must accept the plugin (signer policy / "force Insecure validation" port, manifest via `/v7`); plugin download + install from our manifest; plugin uses `/v7p` (zero XiaoJi Gin hosts in its logs); env Online on a debuggable build; firmware 1.4.2 install on 7.0 (7.0 may want a newer imagefs — not checked); a game launch (launch gate stub); HTTP/1.1 imagefs download complete; Component Manager inject → picker → launch; logcat for FATAL/VerifyError (the dead code after the early returns is normal for ART, not proven on device).
+
+**Deploy steps (await user go):** 1) `gh release create pcengine-plugin-700 --prerelease --target <full sha>` with both APKs (+ sha256 in notes); 2) check the asset URL serves 24,868,600 B with md5 `06888ff5…`; 3) deploy `bannerhub-worker.js` from this branch via the CF REST API keeping all 6 bindings; 4) live checks: `/game/mobile/v1/plugin/latest?schema_version=7&plugin_name=pcengine` still returns 111, `schema_version=50` returns 201, `/v6p/simulator/v2/getImagefsDetail` still 1.4.2, `/v7p/simulator/v3/getAllComponentList` 630 rows. Rollback: point `'50'` at the re-signed 200-50 (pluginVersion '200' — devices that already have 201 will not downgrade; clear plugin data) or redeploy main.
+
 ## 2026-09-27 — Component Manager v2 built (pre14)
 
 - bannerhub-revanced `f34f537` = pre14 (staged): manual inject of `.wcp` (tar zstd/xz/gzip/plain) and driver `.zip` with per-category layout mapping (vendored XZ decoder), plus the 3.8.1-style download screen over the same 7 sources (Arihany WCPHub, Kimchi/StevenMXZ/MTR/Whitebelyash drivers, Nightlies feed, Nightly builds). Registers via `sp_bh_injected_components`, read by plugin -p4 (109-7, live). Not device-tested.
