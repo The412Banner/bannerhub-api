@@ -173,9 +173,28 @@ const PCENGINE_PLUGIN_BY_SCHEMA = {
   },
 }
 
+// GameHub 7.0 Game Library plugin (Steam / Epic / GOG). XiaoJi's catalog
+// answers data:null to anonymous (BannerHub) callers, so /v7 serves XiaoJi's
+// own unmodified 101 build (signer = XiaoJi; 7.0 only requires a signer) from
+// the same release. Requested as plugin_name=gamelibrary, schema_version=1.
+const GAMELIBRARY_PLUGIN_V70 = {
+  updateType: 'plugin',
+  pluginName: 'gamelibrary',
+  schemaVersion: '1',
+  pluginVersion: '101',
+  apkUrl: 'https://bannerhub-api.the412banner.workers.dev/v7/pcengine-plugin/gamelibrary-101-1-xiaoji.apk',
+  md5: '14febc889614c032f606ace49c6bac71',
+  sha256: '8cfa8d6f4f63ea8490b1c42719efe4a1e33a39fcef093e60551d81e6d216c444',
+  fileSize: 179978413,
+}
+
 // Files the Worker serves itself at /v7/pcengine-plugin/<name> (see the
 // schema-50 note above). name -> release asset + the exact length expected.
 const PCENGINE_PLUGIN_FILES_V70 = new Map([
+  ['gamelibrary-101-1-xiaoji.apk', {
+    sourceUrl: 'https://github.com/The412Banner/bannerhub-api/releases/download/pcengine-plugin-700/gamelibrary-101-1-xiaoji.apk',
+    fileSize: 179978413,
+  }],
   ['pcengine-202-50-bannerhub-v7.apk', {
     sourceUrl: 'https://github.com/The412Banner/bannerhub-api/releases/download/pcengine-plugin-700/pcengine-202-50-bannerhub-v7.apk',
     fileSize: 24872696,
@@ -1480,7 +1499,16 @@ export default {
         const reqSchemaVersion = url.searchParams.get('schema_version')
         // Pick the plugin by the host's schema (see PCENGINE_PLUGIN_BY_SCHEMA);
         // unknown/absent schema → the long-standing default, unchanged.
-        const plugin = PCENGINE_PLUGIN_BY_SCHEMA[reqSchemaVersion] || PCENGINE_PLUGIN
+        let plugin = PCENGINE_PLUGIN_BY_SCHEMA[reqSchemaVersion] || PCENGINE_PLUGIN
+        // 7.0 asks this endpoint for more than one plugin; never hand a PC
+        // Engine APK to a non-pcengine request (it used to get pcengine-100-1).
+        if (is70 && reqPluginName && reqPluginName !== 'pcengine') {
+          if (reqPluginName !== 'gamelibrary' || (reqSchemaVersion && reqSchemaVersion !== '1')) {
+            return new Response(JSON.stringify({ code: 200, msg: 'Success', time, data: null }),
+              { headers: { 'Content-Type': 'application/json', ...corsHeaders } })
+          }
+          plugin = GAMELIBRARY_PLUGIN_V70
+        }
         return new Response(JSON.stringify({
           code: 200,
           msg: 'Success',
