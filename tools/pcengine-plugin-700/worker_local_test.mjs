@@ -11,8 +11,20 @@ const upstream = []
 const realDateNow = Date.now
 Date.now = () => 1796900000000
 
+const RELEASE = 'https://github.com/The412Banner/bannerhub-api/releases/download/'
+const ASSET_DIR = process.env.PLUGIN_ASSET_DIR || ''
 globalThis.fetch = async (input, init = {}) => {
   const u = String(input)
+  if (u.startsWith(RELEASE)) {
+    // GitHub answers release downloads with a 302 to a signed URL; a fetch()
+    // that follows redirects ends at that URL. Model the end result only.
+    const f = path.join(ASSET_DIR, u.split('/').pop())
+    if (!ASSET_DIR || !fs.existsSync(f)) return new Response('missing asset', { status: 404 })
+    const bytes = fs.readFileSync(f)
+    const r = new Response(bytes, { status: 200, headers: { 'Content-Length': String(bytes.length), 'Content-Type': 'application/octet-stream' } })
+    Object.defineProperty(r, 'url', { value: 'https://objects.githubusercontent.com/github-production-release-asset/x?X-Amz-Signature=y' })
+    return r
+  }
   if (u.startsWith(PAGES)) {
     const p = path.join(repo, u.slice(PAGES.length))
     if (fs.existsSync(p) && fs.statSync(p).isFile()) return new Response(fs.readFileSync(p), { status: 200 })
@@ -130,6 +142,97 @@ r = await call(W1, '/v7p/game/v3/cts/report', post({ x: 1 }))
 check('v7p cts report -> static stub (no upstream)', r.up.length === 0)
 r = await call(W1, '/v7p/simulator/getTabList')
 check('v7p getTabList static', r.up.length === 0 && r.status === 200)
+
+// 3) the exact 7.0 host contract for the PC Engine manifest + download
+//    (GameHub 7.0.0 English host: gva.s, qzd, sys.a, uit.e/g/p/o, bor.f,
+//    jkn.y0/x03.a, v1t case 8, mit). Throws on the first rule it breaks.
+const crypto = await import('node:crypto')
+const EXTENDED_KEYS = ['plugin_id', 'version_name', 'abi', 'descriptor_url', 'descriptor_sha256', 'descriptor',
+  'catalog_sha256', 'closure_generation', 'cleanup_generation', 'required_cleanup_generation', 'min_artifact_floors',
+  'selected_artifacts', 'route', 'minimum_host_version_code', 'reason', 'retryable', 'unavailable_reason']
+function host70ParseManifest(bodyText, sentPluginName, hostSchema) {
+  const top = JSON.parse(bodyText) // gva.s: BaseResult<JsonObject> {code,msg,time,data}
+  const allowed = new Set(['code', 'msg', 'time', 'data'])
+  for (const k of Object.keys(top)) if (!allowed.has(k)) throw new Error(`envelope: unknown key ${k}`)
+  if (!Number.isInteger(top.code)) throw new Error('envelope: code not an int')
+  if ('msg' in top && typeof top.msg !== 'string') throw new Error('envelope: msg not a string')
+  if ('time' in top && typeof top.time !== 'string') throw new Error('envelope: time not a string')
+  if (top.code !== 200) throw new Error('x03.a(): code != 200')
+  const d = top.data
+  if (d === null || typeof d !== 'object' || Array.isArray(d)) throw new Error('data not an object')
+  if (Object.keys(d).some((k) => EXTENDED_KEYS.includes(k))) throw new Error('sys.a: would take the EXTENDED parser')
+  const g = (k) => { if (!(k in d)) return null; if (typeof d[k] !== 'string') throw new Error(`uit.g: ${k} must be a JSON string`); return d[k] }
+  const p = (k) => { const v = g(k); if (v === null || v.trim() === '') throw new Error(`uit.p: ${k} missing`); return v }
+  if (g('update_type') === 'app') throw new Error('uit.t: app update')
+  if (p('plugin_name') !== sentPluginName) throw new Error('plugin_name not echoed')
+  if (!/^-?\d+$/.test(p('schema_version')) || Number(p('schema_version')) !== hostSchema) throw new Error('schema mismatch')
+  if (p('update_type') !== 'plugin') throw new Error('update_type != plugin')
+  const ver = p('plugin_version'); if (!/^\d+$/.test(ver) || Number(ver) <= 0) throw new Error('plugin_version not a positive long')
+  const apk = p('apk_url')
+  const uitO = (s) => {
+    if (s.length < 1 || s.length > 4096 || [...s].some((c) => c < '!' || c > '~')) throw new Error('uit.o: chars')
+    const u = new URL(s)
+    if (!u.hostname || u.username || u.password || u.search || u.hash || !u.pathname.startsWith('/')) throw new Error('uit.o: shape')
+    if (u.protocol !== 'https:') throw new Error('uit.o: not https')
+  }
+  uitO(apk)
+  const md5 = p('md5').toLowerCase(); if (!/^[0-9a-f]{32}$/.test(md5)) throw new Error('md5 regex')
+  const sha = g('sha256'); if (sha && !/^[0-9a-f]{64}$/.test(sha.toLowerCase())) throw new Error('sha256 regex')
+  let size = null
+  if ('file_size' in d) {
+    if (typeof d.file_size !== 'number' || !Number.isInteger(d.file_size) || d.file_size < 0) throw new Error('file_size must be a non-negative JSON integer')
+    size = d.file_size > 0 ? d.file_size : null
+  }
+  const canon = (v) => { // bor.f: canonical JSON, integers only
+    if (v === null) return 'null'
+    if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']'
+    if (typeof v === 'object') return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
+    if (typeof v === 'string' || typeof v === 'boolean') return JSON.stringify(v)
+    if (!Number.isInteger(v) || v < 0 || v > 9007199254740991) throw new Error('bor.f: non-canonical JSON number')
+    return String(v)
+  }
+  canon(d)
+  return { versionCode: Number(ver), apk, md5, sha256: sha && sha.toLowerCase(), size, uitO }
+}
+async function host70Download(W, m) {
+  // uit.a/mit: GET apk_url (Accept-Encoding: identity), 2xx, final URL ==
+  // apk_url (v1t case 8), Content-Length == file_size, sha256 + md5 match.
+  if (!m.apk.startsWith(H + '/')) throw new Error(`apk_url is not on this Worker (${m.apk}); a GitHub URL redirects and fails v1t`)
+  upstream.length = 0
+  const r = await W.fetch(new Request(m.apk, { headers: { 'Accept-Encoding': 'identity' } }), env, { waitUntil() {} })
+  if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}`)
+  const finalUrl = m.apk // served by this origin itself with a 200 (no redirect)
+  m.uitO(finalUrl)
+  const len = r.headers.get('Content-Length')
+  if (len !== null && (Number(len) < 1 || Number(len) >= 0x10000001 || (m.size && Number(len) !== m.size))) throw new Error('Content-Length vs file_size')
+  const bytes = Buffer.from(await r.arrayBuffer())
+  if (m.size && bytes.length !== m.size) throw new Error('size')
+  if (m.sha256 && crypto.createHash('sha256').update(bytes).digest('hex') !== m.sha256) throw new Error('sha256 of bytes')
+  if (crypto.createHash('md5').update(bytes).digest('hex') !== m.md5) throw new Error('md5 of bytes')
+  return bytes
+}
+try {
+  const q = '?plugin_name=pcengine&plugin_version=200&schema_version=50'
+  const r7 = await call(W1, '/v7/game/mobile/v1/plugin/latest' + q)
+  const m = host70ParseManifest(r7.body, 'pcengine', 50)
+  check('7.0 host contract: compact manifest accepted (envelope, string fields, apk_url, md5/sha256, size, canonical JSON)', m.versionCode === 201)
+  if (ASSET_DIR) {
+    const bytes = await host70Download(W1, m)
+    check('7.0 host contract: APK served from the declared apk_url, length + sha256 + md5 match', bytes.length === m.size)
+  } else {
+    console.log('SKIP  download check (set PLUGIN_ASSET_DIR to the folder with the built APKs)')
+  }
+  const r6 = await call(W1, '/game/mobile/v1/plugin/latest?plugin_name=pcengine&plugin_version=111&schema_version=7')
+  check('schema 7 manifest still the GitHub asset (6.x hosts follow redirects)', JSON.parse(r6.body).data.apk_url.startsWith(RELEASE))
+  const bad = await call(W1, '/v7/pcengine-plugin/../simulator/v2/getAllComponentList')
+  check('plugin file route only serves listed files', bad.status !== 200 || !bad.body.includes('pcengine'))
+  const nf = await call(W1, '/v7/pcengine-plugin/other.apk')
+  check('unknown plugin file -> 404', nf.status === 404)
+  const v6file = await call(W1, '/v6/pcengine-plugin/pcengine-201-50-bannerhub-v7.apk')
+  check('/v6 does not get the 7.0 file route', v6file.up.every((x) => !x.url.startsWith(RELEASE)))
+} catch (e) {
+  check('7.0 host contract', false, String(e.message || e))
+}
 
 Date.now = realDateNow
 console.log(failures.length ? `\n${failures.length} FAILED` : '\nALL PASS')

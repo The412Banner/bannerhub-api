@@ -138,21 +138,49 @@ const PCENGINE_PLUGIN_BY_SCHEMA = {
   // SCHEMA_VERSION 50 and ABI unchanged. The 7.0 host checks the reply:
   // update_type, echoed plugin_name/schema_version, plugin_version > 0,
   // apk_url https without query, md5 ^[0-9a-f]{32}$, file_size a JSON number.
+  //
+  // apk_url is NOT the GitHub asset: the 7.0 host requires the URL the APK
+  // was finally read from to EQUAL the declared apk_url (and to carry no
+  // query) — compact path v1t case 8: uit.o(finalUrl) + areEqual(finalUrl,
+  // git.b). GitHub release downloads 302 to objects.githubusercontent.com
+  // with a signed query, so they always fail on 7.0. The Worker serves the
+  // file itself from /v7/pcengine-plugin/<name> (PCENGINE_PLUGIN_FILES_V70,
+  // fetched from the release server-side, plain 200, same bytes and length).
+  //
+  // Reply shape: the "compact" plugin catalog (update_type/plugin_name/
+  // plugin_version/schema_version/apk_url/md5/sha256/file_size). The 7.0 host
+  // still accepts it for PC Engine: qzd only switches to the extended parser
+  // (descriptor, closure generations, ...) when one of the sys.a keys is
+  // present; the compact path (uit.e -> uit.h -> uit.b) takes versionName,
+  // ABI and signer from the downloaded APK itself.
   // Rollback: pcengine-200-50-bannerhub-v7-resigned.apk (genuine 200-50,
   // re-signed only: pluginVersion '200', md5 3c9c7201ff30476240835e0ea3bb06ec,
   // sha256 0248ad42e2160a38405d912ac635e521e3af6385d59a795223e9fcc6356ce9a8,
-  // 24049400 B) on the same release.
+  // 24049400 B) on the same release, also served under /v7/pcengine-plugin/.
   '50': {
     updateType: 'plugin',
     pluginName: 'pcengine',
     schemaVersion: '50',
     pluginVersion: '201',
-    apkUrl: 'https://github.com/The412Banner/bannerhub-api/releases/download/pcengine-plugin-700/pcengine-201-50-bannerhub-v7.apk',
+    apkUrl: 'https://bannerhub-api.the412banner.workers.dev/v7/pcengine-plugin/pcengine-201-50-bannerhub-v7.apk',
     md5: '06888ff5fcd14624583a1b852dcd95b8',
     sha256: 'f3d7e20dcc0f11c0b7a82e23ab86005e70cae4654fbd5932f0a3621ebcbd2290',
     fileSize: 24868600,
   },
 }
+
+// Files the Worker serves itself at /v7/pcengine-plugin/<name> (see the
+// schema-50 note above). name -> release asset + the exact length expected.
+const PCENGINE_PLUGIN_FILES_V70 = new Map([
+  ['pcengine-201-50-bannerhub-v7.apk', {
+    sourceUrl: 'https://github.com/The412Banner/bannerhub-api/releases/download/pcengine-plugin-700/pcengine-201-50-bannerhub-v7.apk',
+    fileSize: 24868600,
+  }],
+  ['pcengine-200-50-bannerhub-v7-resigned.apk', {
+    sourceUrl: 'https://github.com/The412Banner/bannerhub-api/releases/download/pcengine-plugin-700/pcengine-200-50-bannerhub-v7-resigned.apk',
+    fileSize: 24049400,
+  }],
+])
 
 // GameHub 7.0 Gin v3 gateway (English build = oversea). Used ONLY for /v7 and
 // /v7p traffic the Worker does not answer itself (see the is70 passthrough).
@@ -1205,6 +1233,28 @@ export default {
         return new Response(JSON.stringify({
           code: 200, msg: 'Success', data: { access_token: tok, refresh_token: tok }, time,
         }), { headers: { 'Content-Type': 'application/json', ...corsHeaders } })
+      }
+
+      // ── 7.0 only (/v7, /v7p): PC Engine plugin APK from this origin ──────
+      // The 7.0 host rejects a plugin download whose final URL differs from
+      // the declared apk_url (no redirects allowed, no query), so the APK is
+      // fetched from the GitHub release here (redirects followed server-side)
+      // and streamed back as a plain 200 with the release's Content-Length.
+      if (is70 && url.pathname.startsWith('/pcengine-plugin/')) {
+        const file = PCENGINE_PLUGIN_FILES_V70.get(url.pathname.slice('/pcengine-plugin/'.length))
+        if (!file || (request.method !== 'GET' && request.method !== 'HEAD')) {
+          return new Response('not found', { status: 404, headers: corsHeaders })
+        }
+        const up = await fetch(file.sourceUrl, { method: request.method, redirect: 'follow' })
+        const len = up.headers.get('Content-Length')
+        if (!up.ok || (len !== null && Number(len) !== file.fileSize)) {
+          return new Response('plugin artifact unavailable', { status: 502, headers: corsHeaders })
+        }
+        const out = new Response(up.body, up)
+        out.headers.set('Content-Type', 'application/vnd.android.package-archive')
+        out.headers.set('Cache-Control', 'public, max-age=3600')
+        out.headers.delete('Content-Disposition')
+        return out
       }
 
       if (url.pathname === '/game/mobile/v1/plugin/latest') {
