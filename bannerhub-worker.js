@@ -1876,6 +1876,9 @@ const V70_OVERLAY = {
 }
 // END V70_OVERLAY
 
+// GameHub 7.0 recommended GPU driver for Qualcomm (executeScript), from V70_OVERLAY.
+const V70_QUALCOMM_GPU = 'rutabaga-26.11.17'
+
 // GameHub 7.0 (/v7, /v7p) ONLY: lay V70_OVERLAY over the shared catalog.
 // Rows with the same name are replaced (newer upstream file, our id kept),
 // new names are appended (ids 20000+). /v6 and 5.x never call this, so their
@@ -3208,6 +3211,20 @@ export default {
         }
         const data = await res.json()
         if (data && data.data && data.data.deps === undefined) data.data.deps = []
+        // 7.0 (/v7, /v7p) on Qualcomm: recommend V70_QUALCOMM_GPU (latest Adreno
+        // rutabaga, device-proven on A850 where turnip_v25.0.0_R1 fails) instead
+        // of the shared script's turnip_v25.0.0_R1. /v6 keeps the old driver.
+        if (is70 && gpuSuffix === 'qualcomm' && data && data.data && Array.isArray(data.data.component)) {
+          const gpu = V70_OVERLAY.components.find((r) => r.name === V70_QUALCOMM_GPU)
+          if (gpu) {
+            const old = data.data.component.find((c) => c.type === 2)
+            const row = { ...gpu, base_type: 0, is_base: 0, is_ui: 1 }
+            data.data.component = data.data.component.filter((c) => c.type !== 2).concat([row])
+            if (Array.isArray(data.data.component_ids)) {
+              data.data.component_ids = data.data.component_ids.filter((id) => !old || id !== old.id).concat([row.id])
+            }
+          }
+        }
         return new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json', ...corsHeaders } })
       }
 

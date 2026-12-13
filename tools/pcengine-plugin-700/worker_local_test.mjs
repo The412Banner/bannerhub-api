@@ -96,6 +96,8 @@ const same = [
   ['/v6/simulator/v2/getImagefsDetail?id=1'],
   ['/simulator/v2/getAllComponentList'],
   ['/simulator/v2/getImagefsDetail'],
+  ['/v6p/simulator/executeScript', post({ game_id: '1', gpu_vendor: 'Qualcomm', game_type: 1 })],
+  ['/v6p/simulator/executeScript', post({ game_id: '1', gpu_vendor: 'Qualcomm', game_type: 0 })],
 ]
 for (const [p, init] of same) {
   const a = await call(W0, p, init), b = await call(W1, p, init)
@@ -156,6 +158,12 @@ for (const p of ['getDefaultComponent', 'getContainerDetail?id=2']) {
 }
 r = await call(W1, '/v7p/simulator/v3/executeScript', post({ game_id: '1', steam_appid: '', gpu_vendor: 'Qualcomm', gpu_version: '', gpu_device_name: '', gpu_system_driver_version: '', game_type: 0 }))
 j = JSON.parse(r.body)
+{
+  const e7 = JSON.parse((await call(W1, '/v7p/simulator/v3/executeScript', post({ game_id: '1', gpu_vendor: 'Qualcomm', game_type: 1 }))).body).data
+  const g = e7.component.filter((c) => c.type === 2)
+  check('v7p executeScript Qualcomm recommends rutabaga-26.11.17', g.length === 1 && g[0].name === 'rutabaga-26.11.17' &&
+    e7.component_ids.includes(g[0].id) && !e7.component_ids.includes(48))
+}
 check('v7p executeScript has component/deps/container/imagefs', ['component', 'deps', 'container', 'imagefs'].every((k) => j.data[k] !== undefined) && r.up.length === 0)
 r = await call(W1, '/v7p/heartbeat/game/update', post({ source_game_id: '1' }))
 check('v7p heartbeat stubbed, not forwarded', r.up.length === 0 && JSON.parse(r.body).code === 200)
