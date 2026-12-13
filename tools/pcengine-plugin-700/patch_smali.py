@@ -209,6 +209,18 @@ for rel, sig, reg, ep in (
 (Method("smali/xjp/e20.smali", "b(Ljava/lang/String;[Lkotlin/Pair;)V").prepend("    return-void").save())
 (Method("smali/xjp/e20.smali", "c(Ljava/lang/String;Ljava/util/List;)V").prepend("    return-void").save())
 
+# E7 -- bootstrap identity: c79.i hard-codes artifactVersion == 200 (the host
+# fills it from the installed versionCode); accept our versionCode 201
+(Method("smali/xjp/c79.smali", "i(Landroid/app/Application;)Lxjp/m69;")
+ .replace("const-wide/16 v5, 0xc8", "    const-wide/16 v5, 0xc9")
+ .save())
+
+# E8 -- never delete the (BannerHub fake) auth_token on an invalid-token reply:
+# hy.b is the TokenRefreshPlugin's onTokenInvalid (DELETE FROM auth_token ...)
+(Method("smali/xjp/hy.smali", "b(Lxjp/hna;)Ljava/lang/Object;")
+ .prepend("    sget-object v0, Lkotlin/Unit;->INSTANCE:Lkotlin/Unit;\n\n    return-object v0")
+ .save())
+
 # helper classes -> classes2
 for dp, dn, fn in os.walk(os.path.join(HELPERS, "smali_classes2")):
     for f in fn:

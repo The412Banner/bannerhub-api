@@ -133,7 +133,9 @@ const PCENGINE_PLUGIN_BY_SCHEMA = {
   // HTTP/1.1 on every OkHttpClient; ImageFs install waits for the package
   // instead of failing; Component Manager loader + picker merge; device-perf
   // summaries, play-time heartbeats, BI queue, Firebase relay, extension and
-  // task-center events dropped on the device; launch gate always passes.
+  // task-center events dropped on the device; launch gate always passes;
+  // bootstrap identity check (c79.i, hard-coded artifactVersion 200) accepts
+  // 201; an invalid-token reply no longer deletes auth_token (hy.b no-op).
   // Manifest: versionCode 201 / versionName "201-50-bannerhub-v7",
   // SCHEMA_VERSION 50 and ABI unchanged. The 7.0 host checks the reply:
   // update_type, echoed plugin_name/schema_version, plugin_version > 0,
@@ -163,8 +165,8 @@ const PCENGINE_PLUGIN_BY_SCHEMA = {
     schemaVersion: '50',
     pluginVersion: '201',
     apkUrl: 'https://bannerhub-api.the412banner.workers.dev/v7/pcengine-plugin/pcengine-201-50-bannerhub-v7.apk',
-    md5: '06888ff5fcd14624583a1b852dcd95b8',
-    sha256: 'f3d7e20dcc0f11c0b7a82e23ab86005e70cae4654fbd5932f0a3621ebcbd2290',
+    md5: '68ddcfc72c36e58ba59b77c001f94e07',
+    sha256: '27f344ebef7a776bd7fb8981037c76ebafb96088485e9c10d14b0e7b1297dcef',
     fileSize: 24868600,
   },
 }
@@ -201,6 +203,24 @@ const V70_PATH_ALIASES = new Map([
   ['/game/v3/cts/report', '/game/cts/report'],
   ['/jwt/v3/refresh/token', '/jwt/refresh/token'],
 ])
+
+// /v7 + /v7p only: never hand a 401 / token-expired reply to a 7.0 client.
+// BannerHub users carry a fake token; a 401 (HTTP or body code) or XiaoJi's
+// token codes 100008/100009 make the 7.0 plugin start its token refresh and
+// can drop the session (host: auth_token delete; plugin: "log in" UI state).
+// Upstream refusals of the SHARED token become a plain server error instead.
+const V70_AUTH_CODES = new Set([401, '401', 100008, '100008', 100009, '100009'])
+function maskAuthFailure70(status, bodyText) {
+  let body = bodyText
+  let code = null
+  try { code = JSON.parse(bodyText).code } catch (e) {}
+  if (status === 401 || V70_AUTH_CODES.has(code)) {
+    body = JSON.stringify({ code: 500, msg: 'BannerHub: upstream refused the shared token', data: null,
+      time: Math.floor(Date.now() / 1000).toString() })
+    return { status: 200, body }
+  }
+  return { status, body }
+}
 
 // /v7 + /v7p only: reporting endpoints answered here and never forwarded.
 // (The 201-50 plugin already drops device-perf, heartbeats and events on the
@@ -2057,6 +2077,13 @@ export default {
             headers: fwdHeaders,
             body: fwdBody,
           })
+          if (is70) {
+            const masked = maskAuthFailure70(res.status, await res.text())
+            return new Response(masked.body, {
+              status: masked.status,
+              headers: { 'Content-Type': 'application/json', ...corsHeaders },
+            })
+          }
           return new Response(await res.text(), {
             status: res.status,
             headers: { 'Content-Type': 'application/json', ...corsHeaders },
@@ -2100,8 +2127,9 @@ export default {
             headers: fwdHeaders,
             body: fwdBody,
           })
-          return new Response(await res.text(), {
-            status: res.status,
+          const masked = maskAuthFailure70(res.status, await res.text())
+          return new Response(masked.body, {
+            status: masked.status,
             headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/json', ...corsHeaders },
           })
         } catch (e) {

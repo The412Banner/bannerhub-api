@@ -33,6 +33,8 @@ globalThis.fetch = async (input, init = {}) => {
   const hdrs = {}
   for (const [k, v] of Object.entries(init.headers || {})) hdrs[k.toLowerCase()] = v
   upstream.push({ url: u, method: init.method || 'GET', headers: hdrs, body: init.body ?? null })
+  if (globalThis.UPSTREAM_MODE === '401') return new Response(JSON.stringify({ code: 401, msg: 'Please login first' }), { status: 401 })
+  if (globalThis.UPSTREAM_MODE === '100008') return new Response(JSON.stringify({ code: 100008, msg: 'token expired' }), { status: 200 })
   return new Response(JSON.stringify({ code: 200, msg: 'upstream-echo', data: { url: u } }),
     { status: 200, headers: { 'Content-Type': 'application/json' } })
 }
@@ -233,6 +235,20 @@ try {
 } catch (e) {
   check('7.0 host contract', false, String(e.message || e))
 }
+
+// 4) no 401 / token-expired reply ever reaches a 7.0 client
+for (const mode of ['401', '100008']) {
+  globalThis.UPSTREAM_MODE = mode
+  const a = await call(W1, '/v7p/simulator/v3/configList?game_id=1', { headers: { sign: 's' } })
+  const ja = JSON.parse(a.body)
+  check(`v7p passthrough upstream ${mode} -> HTTP 200 code 500`, a.status === 200 && ja.code === 500)
+  const b = await call(W1, '/v7p/simulator/getGameLoadingPromptList', post({ game_id: 1 }))
+  check(`v7p loading-tips branch upstream ${mode} -> HTTP 200 code 500`, b.status === 200 && JSON.parse(b.body).code === 500)
+  const c0 = await call(W0, '/v6/simulator/getGameLoadingPromptList', post({ game_id: 1 }))
+  const c1 = await call(W1, '/v6/simulator/getGameLoadingPromptList', post({ game_id: 1 }))
+  check(`v6 loading-tips upstream ${mode} unchanged (old == new)`, c0.status === c1.status && c0.body === c1.body)
+}
+globalThis.UPSTREAM_MODE = ''
 
 Date.now = realDateNow
 console.log(failures.length ? `\n${failures.length} FAILED` : '\nALL PASS')
